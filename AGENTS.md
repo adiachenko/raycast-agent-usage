@@ -1,0 +1,34 @@
+# Agent Usage
+
+Personal Raycast extension (not published to the Raycast Store) showing remaining AI agent usage at a glance.
+
+## Scope Constraints
+
+- Keep a single at-a-glance list command (`src/check-usage.tsx`) displaying all enabled providers without selecting a specific provider.
+- Show only applicable session and weekly limits (`% left`) and time until reset (for example `in 6d 20h`). Avoid adding extra views or background polling.
+- Refresh on demand when opened, using a 1-minute per-provider cache (`src/cache.ts`, `src/loader.ts`). Never cache errors.
+
+## Provider Conventions
+
+- Raycast launches extensions with a minimal GUI `PATH`. Resolve all CLI binaries through `src/cli.ts` rather than relying on shell `PATH`.
+- Current providers:
+  - **ChatGPT** (`src/providers/chatgpt.ts`): `codex app-server` JSON-RPC (`account/rateLimits/read`), splitting session vs. weekly windows by `windowDurationMins`.
+  - **Antigravity** (`src/providers/antigravity.ts`): `agy -p /usage --output-format json` with `AGY_CLI_DISABLE_AUTO_UPDATE=true`, intentionally scoped to the `Gemini Models` group only.
+  - **Grok** (`src/providers/grok.ts`): `grok usage --json` for the shared weekly xAI usage pool (uses the Grok Bot icon at `assets/providers/grok.png`).
+  - **Claude** (`src/providers/claude.ts`): Reads `claudeAiOauth` from `~/.claude/.credentials.json` or macOS Keychain (`Claude Code-credentials`) and calls `GET https://api.anthropic.com/api/oauth/usage` with `anthropic-beta: oauth-2025-04-20`.
+- Visually separate providers using their official brand icons under `assets/providers/`.
+
+## Adding a Provider
+
+1. Add the provider ID and preference key in `src/types.ts` and `package.json`.
+2. Add its brand icon under `assets/providers/`.
+3. Implement a `LimitProvider` under `src/providers/` and register it in `src/providers/index.ts`.
+
+## Verification
+
+```bash
+npm test
+npm run typecheck
+npm run lint
+npm run build
+```

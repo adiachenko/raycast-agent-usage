@@ -139,7 +139,8 @@ export default function CheckUsageCommand() {
     [
       preferences.enableChatGPT,
       preferences.enableAntigravity,
-      preferences.enableGrokBot,
+      preferences.enableGrok,
+      preferences.enableClaude,
     ],
   );
 

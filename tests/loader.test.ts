@@ -37,7 +37,7 @@ describe("loadProviders and refreshProviders", () => {
         weekly: { remainingPercent: 84, resetsAt: "2026-12-06T18:40:56Z" },
       });
 
-    const provider = makeProvider("grok-bot", "Grok Bot", fetchFn);
+    const provider = makeProvider("grok", "Grok", fetchFn);
 
     const first = await loadProviders([provider], store, T0);
     expect(first[0].snapshot?.weekly?.remainingPercent).toBe(91);
@@ -118,7 +118,7 @@ describe("loadProviders and refreshProviders", () => {
       session: null,
       weekly: { remainingPercent: 100, resetsAt: "2026-12-09T16:00:00Z" },
     }));
-    const failing = makeProvider("grok-bot", "Grok Bot", async () => {
+    const failing = makeProvider("grok", "Grok", async () => {
       throw new Error("grok CLI not found");
     });
 

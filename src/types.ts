@@ -1,4 +1,4 @@
-export type ProviderId = "chatgpt" | "antigravity" | "grok-bot";
+export type ProviderId = "chatgpt" | "antigravity" | "grok" | "claude";
 
 export interface LimitWindow {
   remainingPercent: number;
@@ -34,5 +34,6 @@ export interface LimitProvider {
 export interface ExtensionPreferences {
   enableChatGPT: boolean;
   enableAntigravity: boolean;
-  enableGrokBot: boolean;
+  enableGrok: boolean;
+  enableClaude: boolean;
 }

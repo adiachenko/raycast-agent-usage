@@ -21,7 +21,7 @@ function parseIsoTimestamp(value: unknown): string | null {
   return Number.isFinite(timestampMs) && timestampMs > 0 ? value : null;
 }
 
-export function parseGrokBotResponse(payload: unknown): ProviderLimits {
+export function parseGrokResponse(payload: unknown): ProviderLimits {
   if (typeof payload !== "object" || payload === null) {
     throw new Error("Unexpected response from grok CLI");
   }
@@ -52,10 +52,10 @@ export function parseGrokBotResponse(payload: unknown): ProviderLimits {
   return { session: null, weekly: window };
 }
 
-export const grokBotProvider: LimitProvider = {
-  id: "grok-bot",
-  name: "Grok Bot",
-  icon: "providers/grok-bot.png",
+export const grokProvider: LimitProvider = {
+  id: "grok",
+  name: "Grok",
+  icon: "providers/grok.png",
   async fetch(): Promise<ProviderLimits> {
     const binary = resolveBinary("grok", GROK_CANDIDATES);
     if (!binary) {
@@ -66,6 +66,6 @@ export const grokBotProvider: LimitProvider = {
       timeoutMs: GROK_TIMEOUT_MS,
     });
 
-    return parseGrokBotResponse(payload);
+    return parseGrokResponse(payload);
   },
 };

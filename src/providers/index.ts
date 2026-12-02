@@ -1,7 +1,8 @@
 import { ExtensionPreferences, LimitProvider } from "../types";
 import { antigravityProvider } from "./antigravity";
 import { chatgptProvider } from "./chatgpt";
-import { grokBotProvider } from "./grok-bot";
+import { claudeProvider } from "./claude";
+import { grokProvider } from "./grok";
 
 const REGISTERED_PROVIDERS: ReadonlyArray<{
   provider: LimitProvider;
@@ -12,7 +13,8 @@ const REGISTERED_PROVIDERS: ReadonlyArray<{
     provider: antigravityProvider,
     isEnabled: (prefs) => prefs.enableAntigravity,
   },
-  { provider: grokBotProvider, isEnabled: (prefs) => prefs.enableGrokBot },
+  { provider: grokProvider, isEnabled: (prefs) => prefs.enableGrok },
+  { provider: claudeProvider, isEnabled: (prefs) => prefs.enableClaude },
 ];
 
 export function getEnabledProviders(

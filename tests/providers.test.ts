@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { parseAntigravityResponse } from "../src/providers/antigravity";
 import { parseChatGPTResponse } from "../src/providers/chatgpt";
-import { parseGrokBotResponse } from "../src/providers/grok-bot";
+import {
+  parseClaudeCredentials,
+  parseClaudeResponse,
+} from "../src/providers/claude";
+import { parseGrokResponse } from "../src/providers/grok";
 
 describe("parseChatGPTResponse", () => {
   it("parses weekly-only plans without inventing a session window", () => {
@@ -154,9 +158,9 @@ describe("parseAntigravityResponse", () => {
   });
 });
 
-describe("parseGrokBotResponse", () => {
+describe("parseGrokResponse", () => {
   it("converts usedPercent into remaining weekly percentage", () => {
-    const result = parseGrokBotResponse({
+    const result = parseGrokResponse({
       status: "ok",
       plan: "Super",
       period: "weekly",
@@ -175,7 +179,82 @@ describe("parseGrokBotResponse", () => {
 
   it("rejects non-ok payloads", () => {
     expect(() =>
-      parseGrokBotResponse({ status: "error", usedPercent: 0 }),
+      parseGrokResponse({ status: "error", usedPercent: 0 }),
     ).toThrow("grok usage returned status error");
+  });
+});
+
+describe("parseClaudeResponse", () => {
+  it("parses five_hour session and seven_day weekly windows", () => {
+    const result = parseClaudeResponse({
+      five_hour: {
+        utilization: 24.4,
+        resets_at: "2026-12-02T23:00:00Z",
+      },
+      seven_day: {
+        utilization: 60.6,
+        resets_at: "2026-12-08T18:00:00Z",
+      },
+    });
+
+    expect(result).toEqual({
+      session: {
+        remainingPercent: 76,
+        resetsAt: "2026-12-02T23:00:00Z",
+      },
+      weekly: {
+        remainingPercent: 39,
+        resetsAt: "2026-12-08T18:00:00Z",
+      },
+    });
+  });
+
+  it("falls back to seven_day_oauth_apps when seven_day is absent", () => {
+    const result = parseClaudeResponse({
+      five_hour: null,
+      seven_day: null,
+      seven_day_oauth_apps: {
+        utilization: 10,
+        resets_at: "2026-12-08T18:00:00Z",
+      },
+    });
+
+    expect(result).toEqual({
+      session: null,
+      weekly: {
+        remainingPercent: 90,
+        resetsAt: "2026-12-08T18:00:00Z",
+      },
+    });
+  });
+
+  it("rejects payloads with no usable windows", () => {
+    expect(() =>
+      parseClaudeResponse({ five_hour: null, seven_day: null }),
+    ).toThrow("Claude usage response did not include any limit windows");
+  });
+});
+
+describe("parseClaudeCredentials", () => {
+  it("extracts claudeAiOauth accessToken and expiresAt", () => {
+    expect(
+      parseClaudeCredentials({
+        claudeAiOauth: {
+          accessToken: "sk-ant-oat01-token",
+          expiresAt: 1800000000000,
+        },
+      }),
+    ).toEqual({
+      accessToken: "sk-ant-oat01-token",
+      expiresAtMs: 1800000000000,
+    });
+  });
+
+  it("returns null when only mcpOAuth state is present", () => {
+    expect(
+      parseClaudeCredentials({
+        mcpOAuth: { someServer: { accessToken: "mcp-only" } },
+      }),
+    ).toBeNull();
   });
 });
