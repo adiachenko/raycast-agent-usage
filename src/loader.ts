@@ -11,7 +11,7 @@ function formatError(error: unknown): string {
   if (error instanceof Error && error.message.trim()) {
     return error.message.trim();
   }
-  return "Failed to fetch limits";
+  return "Failed to fetch usage";
 }
 
 export function readInitialStates(
@@ -21,6 +21,7 @@ export function readInitialStates(
   return providers.map((provider) => ({
     providerId: provider.id,
     providerName: provider.name,
+    providerIcon: provider.icon,
     snapshot: readCachedSnapshot(store, provider.id),
     error: null,
   }));
@@ -45,6 +46,7 @@ async function fetchProviderState(
     return {
       providerId: provider.id,
       providerName: provider.name,
+      providerIcon: provider.icon,
       snapshot,
       error: null,
     };
@@ -52,6 +54,7 @@ async function fetchProviderState(
     return {
       providerId: provider.id,
       providerName: provider.name,
+      providerIcon: provider.icon,
       snapshot: fallbackSnapshot,
       error: formatError(error),
     };
@@ -71,6 +74,7 @@ export async function loadProviders(
         return {
           providerId: provider.id,
           providerName: provider.name,
+          providerIcon: provider.icon,
           snapshot: cached,
           error: null,
         };

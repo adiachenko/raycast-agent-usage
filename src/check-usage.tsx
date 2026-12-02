@@ -62,7 +62,7 @@ function renderProviderSection(
   const actions = (
     <ActionPanel>
       <Action
-        title="Refresh Limits"
+        title="Refresh Usage"
         icon={Icon.ArrowClockwise}
         shortcut={Keyboard.Shortcut.Common.Refresh}
         onAction={onRefresh}
@@ -84,9 +84,16 @@ function renderProviderSection(
       <List.Section key={state.providerId} title={state.providerName}>
         <List.Item
           id={`${state.providerId}-error`}
-          icon={{ source: Icon.ExclamationMark, tintColor: Color.Red }}
-          title="Unable to load limits"
+          icon={state.providerIcon}
+          title="Unable to load usage"
           subtitle={state.error}
+          keywords={[state.providerName]}
+          accessories={[
+            {
+              icon: { source: Icon.ExclamationMark, tintColor: Color.Red },
+              tooltip: state.error,
+            },
+          ]}
           actions={actions}
         />
       </List.Section>
@@ -104,8 +111,9 @@ function renderProviderSection(
       {state.snapshot.session && (
         <List.Item
           id={`${state.providerId}-session`}
-          icon={Icon.Clock}
+          icon={state.providerIcon}
           title="Session limit"
+          keywords={[state.providerName, "session"]}
           accessories={buildWindowAccessories(state.snapshot.session, nowMs)}
           actions={actions}
         />
@@ -113,8 +121,9 @@ function renderProviderSection(
       {state.snapshot.weekly && (
         <List.Item
           id={`${state.providerId}-weekly`}
-          icon={Icon.Calendar}
+          icon={state.providerIcon}
           title="Weekly limit"
+          keywords={[state.providerName, "weekly"]}
           accessories={buildWindowAccessories(state.snapshot.weekly, nowMs)}
           actions={actions}
         />
@@ -123,7 +132,7 @@ function renderProviderSection(
   );
 }
 
-export default function CheckLimitsCommand() {
+export default function CheckUsageCommand() {
   const preferences = getPreferenceValues<ExtensionPreferences>();
   const providers = useMemo(
     () => getEnabledProviders(preferences),
@@ -231,7 +240,7 @@ export default function CheckLimitsCommand() {
   return (
     <List
       isLoading={isLoading}
-      searchBarPlaceholder="Filter agents or limits..."
+      searchBarPlaceholder="Filter agents or usage..."
     >
       {states.map((state) =>
         renderProviderSection(state, nowMs, handleRefresh),

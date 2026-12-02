@@ -18,7 +18,7 @@ function makeProvider(
   name: string,
   fetchFn: () => Promise<ProviderLimits>,
 ): LimitProvider {
-  return { id, name, fetch: fetchFn };
+  return { id, name, icon: `providers/${id}.png`, fetch: fetchFn };
 }
 
 const T0 = Date.parse("2026-12-02T20:00:00Z");

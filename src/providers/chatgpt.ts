@@ -195,7 +195,7 @@ function queryCodexAppServer(binary: string): Promise<unknown> {
         id: 1,
         method: "initialize",
         params: {
-          clientInfo: { name: "raycast-agent-limits", version: "1.0.0" },
+          clientInfo: { name: "raycast-agent-usage", version: "1.0.0" },
         },
       })}\n`,
     );
@@ -205,6 +205,7 @@ function queryCodexAppServer(binary: string): Promise<unknown> {
 export const chatgptProvider: LimitProvider = {
   id: "chatgpt",
   name: "ChatGPT",
+  icon: "providers/chatgpt.png",
   async fetch(): Promise<ProviderLimits> {
     const binary = resolveBinary("codex", CODEX_CANDIDATES);
     if (!binary) {

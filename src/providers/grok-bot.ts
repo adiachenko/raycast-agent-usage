@@ -55,6 +55,7 @@ export function parseGrokBotResponse(payload: unknown): ProviderLimits {
 export const grokBotProvider: LimitProvider = {
   id: "grok-bot",
   name: "Grok Bot",
+  icon: "providers/grok-bot.png",
   async fetch(): Promise<ProviderLimits> {
     const binary = resolveBinary("grok", GROK_CANDIDATES);
     if (!binary) {

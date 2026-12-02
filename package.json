@@ -1,8 +1,8 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
-  "name": "agent-limits",
-  "title": "Agent Limits",
-  "description": "Check remaining session and weekly limits for ChatGPT, Antigravity, and Grok Bot at a glance.",
+  "name": "agent-usage",
+  "title": "Agent Usage",
+  "description": "Check remaining session and weekly usage for ChatGPT, Antigravity, and Grok Bot at a glance.",
   "icon": "extension-icon.png",
   "author": "xndrbyte",
   "categories": [
@@ -11,9 +11,9 @@
   "license": "MIT",
   "commands": [
     {
-      "name": "check-limits",
-      "title": "Check Agent Limits",
-      "description": "View remaining session and weekly limits for all enabled agents",
+      "name": "check-usage",
+      "title": "Check Agent Usage",
+      "description": "View remaining session and weekly usage for all enabled agents",
       "mode": "view"
     }
   ],
@@ -22,7 +22,7 @@
       "name": "enableChatGPT",
       "type": "checkbox",
       "title": "ChatGPT",
-      "label": "Show ChatGPT limits",
+      "label": "Show ChatGPT usage",
       "description": "Read usage limits via the local Codex CLI",
       "default": true,
       "required": false
@@ -31,7 +31,7 @@
       "name": "enableAntigravity",
       "type": "checkbox",
       "title": "Antigravity",
-      "label": "Show Antigravity limits",
+      "label": "Show Antigravity usage",
       "description": "Read Gemini Models usage limits via the local agy CLI",
       "default": true,
       "required": false
@@ -40,7 +40,7 @@
       "name": "enableGrokBot",
       "type": "checkbox",
       "title": "Grok Bot",
-      "label": "Show Grok Bot limits",
+      "label": "Show Grok Bot usage",
       "description": "Read weekly usage limits via the local grok CLI",
       "default": true,
       "required": false

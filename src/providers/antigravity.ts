@@ -120,6 +120,7 @@ export function parseAntigravityResponse(payload: unknown): ProviderLimits {
 export const antigravityProvider: LimitProvider = {
   id: "antigravity",
   name: "Antigravity",
+  icon: "providers/antigravity.png",
   async fetch(): Promise<ProviderLimits> {
     const binary = resolveBinary("agy", AGY_CANDIDATES);
     if (!binary) {

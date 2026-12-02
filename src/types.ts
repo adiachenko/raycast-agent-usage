@@ -19,6 +19,7 @@ export interface ProviderSnapshot extends ProviderLimits {
 export interface ProviderState {
   providerId: ProviderId;
   providerName: string;
+  providerIcon: string;
   snapshot: ProviderSnapshot | null;
   error: string | null;
 }
@@ -26,6 +27,7 @@ export interface ProviderState {
 export interface LimitProvider {
   id: ProviderId;
   name: string;
+  icon: string;
   fetch(): Promise<ProviderLimits>;
 }
 
