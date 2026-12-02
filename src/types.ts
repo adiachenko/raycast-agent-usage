@@ -1,0 +1,36 @@
+export type ProviderId = "chatgpt" | "antigravity" | "grok-bot";
+
+export interface LimitWindow {
+  remainingPercent: number;
+  resetsAt: string | null;
+}
+
+export interface ProviderLimits {
+  session: LimitWindow | null;
+  weekly: LimitWindow | null;
+}
+
+export interface ProviderSnapshot extends ProviderLimits {
+  providerId: ProviderId;
+  providerName: string;
+  fetchedAt: number;
+}
+
+export interface ProviderState {
+  providerId: ProviderId;
+  providerName: string;
+  snapshot: ProviderSnapshot | null;
+  error: string | null;
+}
+
+export interface LimitProvider {
+  id: ProviderId;
+  name: string;
+  fetch(): Promise<ProviderLimits>;
+}
+
+export interface ExtensionPreferences {
+  enableChatGPT: boolean;
+  enableAntigravity: boolean;
+  enableGrokBot: boolean;
+}
