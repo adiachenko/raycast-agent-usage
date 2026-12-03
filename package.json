@@ -2,11 +2,14 @@
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "agent-usage",
   "title": "Agent Usage",
-  "description": "Check remaining session and weekly usage for ChatGPT, Antigravity, Grok, and Claude at a glance.",
+  "description": "Check remaining session and weekly usage for Antigravity, ChatGPT, Claude, and Grok at a glance.",
   "icon": "extension-icon.png",
   "author": "xndrbyte",
   "categories": [
     "Developer Tools"
+  ],
+  "platforms": [
+    "macOS"
   ],
   "license": "MIT",
   "commands": [
@@ -19,15 +22,6 @@
   ],
   "preferences": [
     {
-      "name": "enableChatGPT",
-      "type": "checkbox",
-      "title": "ChatGPT",
-      "label": "Show ChatGPT usage",
-      "description": "Read usage limits via the local Codex CLI",
-      "default": true,
-      "required": false
-    },
-    {
       "name": "enableAntigravity",
       "type": "checkbox",
       "title": "Antigravity",
@@ -37,11 +31,11 @@
       "required": false
     },
     {
-      "name": "enableGrok",
+      "name": "enableChatGPT",
       "type": "checkbox",
-      "title": "Grok",
-      "label": "Show Grok usage",
-      "description": "Read weekly usage limits via the local grok CLI",
+      "title": "ChatGPT",
+      "label": "Show ChatGPT usage",
+      "description": "Read usage limits via the local Codex CLI",
       "default": true,
       "required": false
     },
@@ -51,6 +45,15 @@
       "title": "Claude",
       "label": "Show Claude usage",
       "description": "Read session and weekly usage via Claude Code OAuth credentials",
+      "default": true,
+      "required": false
+    },
+    {
+      "name": "enableGrok",
+      "type": "checkbox",
+      "title": "Grok",
+      "label": "Show Grok usage",
+      "description": "Read weekly usage limits via the local grok CLI",
       "default": true,
       "required": false
     }

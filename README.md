@@ -1,6 +1,8 @@
 # Agent Usage (Raycast Extension)
 
-Personal Raycast extension to view remaining AI agent usage at a glance.
+Personal macOS Raycast extension to view remaining AI agent usage at a glance.
+
+> **macOS only:** Provider discovery and credential lookup rely on macOS binary paths and macOS Keychain. Windows is not supported.
 
 ## What It Shows
 
@@ -13,12 +15,12 @@ Data refreshes on demand when you open the command and is cached per provider fo
 
 ## Supported Providers
 
-- **ChatGPT**: Uses your existing ChatGPT/Codex CLI sign-in.
 - **Antigravity**: Shows usage for the `Gemini Models` group via your `agy` CLI sign-in.
-- **Grok**: Shows the shared weekly xAI usage pool via your `grok` CLI sign-in.
+- **ChatGPT**: Uses your existing ChatGPT/Codex CLI sign-in.
 - **Claude**: Shows session and weekly usage via your Claude Code sign-in.
+- **Grok**: Shows the shared weekly xAI usage pool via your `grok` CLI sign-in.
 
-Toggle individual providers in Raycast Extension Preferences (`Cmd+,` inside the command).
+Providers are listed alphabetically by default. Reorder them from the Action Panel with `Cmd+Opt+Up` / `Cmd+Opt+Down` (or reset to alphabetical), and toggle individual providers in Raycast Extension Preferences (`Cmd+,` inside the command).
 
 ## Local Installation in Raycast
 

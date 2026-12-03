@@ -12,10 +12,10 @@ Personal Raycast extension (not published to the Raycast Store) showing remainin
 
 - Raycast launches extensions with a minimal GUI `PATH`. Resolve all CLI binaries through `src/cli.ts` rather than relying on shell `PATH`.
 - Current providers:
-  - **ChatGPT** (`src/providers/chatgpt.ts`): `codex app-server` JSON-RPC (`account/rateLimits/read`), splitting session vs. weekly windows by `windowDurationMins`.
   - **Antigravity** (`src/providers/antigravity.ts`): `agy -p /usage --output-format json` with `AGY_CLI_DISABLE_AUTO_UPDATE=true`, intentionally scoped to the `Gemini Models` group only.
-  - **Grok** (`src/providers/grok.ts`): `grok usage --json` for the shared weekly xAI usage pool (uses the Grok Bot icon at `assets/providers/grok.png`).
+  - **ChatGPT** (`src/providers/chatgpt.ts`): `codex app-server` JSON-RPC (`account/rateLimits/read`), splitting session vs. weekly windows by `windowDurationMins`.
   - **Claude** (`src/providers/claude.ts`): Reads `claudeAiOauth` from `~/.claude/.credentials.json` or macOS Keychain (`Claude Code-credentials`) and calls `GET https://api.anthropic.com/api/oauth/usage` with `anthropic-beta: oauth-2025-04-20`.
+  - **Grok** (`src/providers/grok.ts`): `grok usage --json` for the shared weekly xAI usage pool (uses the Grok Bot icon at `assets/providers/grok.png`).
 - Visually separate providers using their official brand icons under `assets/providers/`.
 
 ## Adding a Provider

@@ -10,13 +10,40 @@ import {
   openExtensionPreferences,
 } from "@raycast/api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isSnapshotFresh } from "./cache";
 import { formatRemainingPercent, formatTimeUntilReset } from "./format";
-import { loadProviders, readInitialStates, refreshProviders } from "./loader";
+import {
+  createLoadingStates,
+  loadProviders,
+  readInitialStates,
+  refreshProviders,
+} from "./loader";
+import {
+  clearProviderOrder,
+  moveProviderDown,
+  moveProviderUp,
+  readProviderOrder,
+  sortAlphabetically,
+  sortByProviderOrder,
+  writeProviderOrder,
+} from "./order";
 import { getEnabledProviders } from "./providers";
-import { ExtensionPreferences, LimitWindow, ProviderState } from "./types";
+import {
+  ExtensionPreferences,
+  LimitWindow,
+  ProviderId,
+  ProviderState,
+} from "./types";
 
 const cache = new Cache();
+
+interface SectionOrderControls {
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  canResetOrder: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onResetOrder: () => void;
+}
 
 function limitColor(remainingPercent: number): Color {
   if (remainingPercent >= 50) {
@@ -58,7 +85,13 @@ function renderProviderSection(
   state: ProviderState,
   nowMs: number,
   onRefresh: () => void,
+  orderControls: SectionOrderControls,
 ) {
+  const hasOrderActions =
+    orderControls.canMoveUp ||
+    orderControls.canMoveDown ||
+    orderControls.canResetOrder;
+
   const actions = (
     <ActionPanel>
       <Action
@@ -67,6 +100,33 @@ function renderProviderSection(
         shortcut={Keyboard.Shortcut.Common.Refresh}
         onAction={onRefresh}
       />
+      {hasOrderActions && (
+        <ActionPanel.Section title="Order">
+          {orderControls.canMoveUp && (
+            <Action
+              title="Move Provider up"
+              icon={Icon.ArrowUp}
+              shortcut={Keyboard.Shortcut.Common.MoveUp}
+              onAction={orderControls.onMoveUp}
+            />
+          )}
+          {orderControls.canMoveDown && (
+            <Action
+              title="Move Provider Down"
+              icon={Icon.ArrowDown}
+              shortcut={Keyboard.Shortcut.Common.MoveDown}
+              onAction={orderControls.onMoveDown}
+            />
+          )}
+          {orderControls.canResetOrder && (
+            <Action
+              title="Reset Order to Alphabetical"
+              icon={Icon.ArrowCounterClockwise}
+              onAction={orderControls.onResetOrder}
+            />
+          )}
+        </ActionPanel.Section>
+      )}
       <Action
         title="Open Extension Preferences"
         icon={Icon.Gear}
@@ -75,11 +135,21 @@ function renderProviderSection(
     </ActionPanel>
   );
 
-  if (!state.snapshot) {
-    if (!state.error) {
-      return null;
-    }
+  if (state.isLoading) {
+    return (
+      <List.Section key={state.providerId} title={state.providerName}>
+        <List.Item
+          id={`${state.providerId}-loading`}
+          icon={state.providerIcon}
+          title="Checking usage..."
+          keywords={[state.providerName]}
+          actions={actions}
+        />
+      </List.Section>
+    );
+  }
 
+  if (state.error) {
     return (
       <List.Section key={state.providerId} title={state.providerName}>
         <List.Item
@@ -100,14 +170,12 @@ function renderProviderSection(
     );
   }
 
-  const sectionSubtitle = state.error ? `Cached · ${state.error}` : undefined;
+  if (!state.snapshot) {
+    return null;
+  }
 
   return (
-    <List.Section
-      key={state.providerId}
-      title={state.providerName}
-      subtitle={sectionSubtitle}
-    >
+    <List.Section key={state.providerId} title={state.providerName}>
       {state.snapshot.session && (
         <List.Item
           id={`${state.providerId}-session`}
@@ -137,62 +205,63 @@ export default function CheckUsageCommand() {
   const providers = useMemo(
     () => getEnabledProviders(preferences),
     [
-      preferences.enableChatGPT,
       preferences.enableAntigravity,
-      preferences.enableGrok,
+      preferences.enableChatGPT,
       preferences.enableClaude,
+      preferences.enableGrok,
     ],
   );
 
-  const [states, setStates] = useState<ProviderState[]>(() =>
-    readInitialStates(providers, cache),
-  );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [isLoading, setIsLoading] = useState<boolean>(() =>
-    states.some(
-      (state) => !state.snapshot || !isSnapshotFresh(state.snapshot, nowMs),
-    ),
+  const [states, setStates] = useState<ProviderState[]>(() =>
+    readInitialStates(providers, cache, nowMs),
+  );
+  const [customOrder, setCustomOrder] = useState<ProviderId[]>(() =>
+    readProviderOrder(cache),
   );
   const requestIdRef = useRef(0);
+
+  const applyProviderState = useCallback(
+    (requestId: number, nextState: ProviderState) => {
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
+      setStates((current) =>
+        current.map((state) =>
+          state.providerId === nextState.providerId ? nextState : state,
+        ),
+      );
+      setNowMs(Date.now());
+    },
+    [],
+  );
 
   useEffect(() => {
     const requestId = ++requestIdRef.current;
 
     if (providers.length === 0) {
       setStates([]);
-      setIsLoading(false);
       return;
     }
 
-    const initial = readInitialStates(providers, cache);
     const now = Date.now();
-    const needsFetch = initial.some(
-      (state) => !state.snapshot || !isSnapshotFresh(state.snapshot, now),
-    );
+    const initial = readInitialStates(providers, cache, now);
     setStates(initial);
     setNowMs(now);
 
-    if (!needsFetch) {
-      setIsLoading(false);
+    if (!initial.some((state) => state.isLoading)) {
       return;
     }
 
-    setIsLoading(true);
-    loadProviders(providers, cache, now)
-      .then((nextStates) => {
-        if (requestIdRef.current !== requestId) {
-          return;
-        }
-        setStates(nextStates);
-        setNowMs(Date.now());
-        setIsLoading(false);
-      })
-      .catch(() => {
-        if (requestIdRef.current === requestId) {
-          setIsLoading(false);
-        }
-      });
-  }, [providers]);
+    void loadProviders(providers, cache, {
+      nowMs: now,
+      onUpdate: (nextState) => applyProviderState(requestId, nextState),
+    });
+
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [applyProviderState, providers]);
 
   const handleRefresh = useCallback(() => {
     if (providers.length === 0) {
@@ -200,22 +269,55 @@ export default function CheckUsageCommand() {
     }
 
     const requestId = ++requestIdRef.current;
-    setIsLoading(true);
-    refreshProviders(providers, cache)
-      .then((nextStates) => {
-        if (requestIdRef.current !== requestId) {
-          return;
-        }
-        setStates(nextStates);
-        setNowMs(Date.now());
-        setIsLoading(false);
-      })
-      .catch(() => {
-        if (requestIdRef.current === requestId) {
-          setIsLoading(false);
-        }
-      });
-  }, [providers]);
+    setStates(createLoadingStates(providers));
+    setNowMs(Date.now());
+
+    void refreshProviders(providers, cache, {
+      onUpdate: (nextState) => applyProviderState(requestId, nextState),
+    });
+  }, [applyProviderState, providers]);
+
+  const alphabeticalStates = useMemo(
+    () => sortAlphabetically(states),
+    [states],
+  );
+  const orderedStates = useMemo(
+    () => sortByProviderOrder(states, customOrder),
+    [customOrder, states],
+  );
+  const visibleIds = useMemo(
+    () => orderedStates.map((state) => state.providerId),
+    [orderedStates],
+  );
+  const hasCustomOrder = orderedStates.some(
+    (state, index) =>
+      state.providerId !== alphabeticalStates[index]?.providerId,
+  );
+
+  const handleMoveUp = useCallback(
+    (providerId: ProviderId) => {
+      const next = moveProviderUp(visibleIds, customOrder, providerId);
+      writeProviderOrder(cache, next);
+      setCustomOrder(next);
+    },
+    [customOrder, visibleIds],
+  );
+
+  const handleMoveDown = useCallback(
+    (providerId: ProviderId) => {
+      const next = moveProviderDown(visibleIds, customOrder, providerId);
+      writeProviderOrder(cache, next);
+      setCustomOrder(next);
+    },
+    [customOrder, visibleIds],
+  );
+
+  const handleResetOrder = useCallback(() => {
+    clearProviderOrder(cache);
+    setCustomOrder([]);
+  }, []);
+
+  const isLoading = states.some((state) => state.isLoading);
 
   if (providers.length === 0) {
     return (
@@ -243,8 +345,15 @@ export default function CheckUsageCommand() {
       isLoading={isLoading}
       searchBarPlaceholder="Filter agents or usage..."
     >
-      {states.map((state) =>
-        renderProviderSection(state, nowMs, handleRefresh),
+      {orderedStates.map((state, index) =>
+        renderProviderSection(state, nowMs, handleRefresh, {
+          canMoveUp: index > 0,
+          canMoveDown: index < orderedStates.length - 1,
+          canResetOrder: hasCustomOrder,
+          onMoveUp: () => handleMoveUp(state.providerId),
+          onMoveDown: () => handleMoveDown(state.providerId),
+          onResetOrder: handleResetOrder,
+        }),
       )}
     </List>
   );

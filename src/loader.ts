@@ -7,6 +7,17 @@ import {
 } from "./cache";
 import { LimitProvider, ProviderSnapshot, ProviderState } from "./types";
 
+export interface LoadProvidersOptions {
+  nowMs?: number;
+  ttlMs?: number;
+  onUpdate?: (state: ProviderState) => void;
+}
+
+export interface RefreshProvidersOptions {
+  nowMs?: number;
+  onUpdate?: (state: ProviderState) => void;
+}
+
 function formatError(error: unknown): string {
   if (error instanceof Error && error.message.trim()) {
     return error.message.trim();
@@ -14,23 +25,48 @@ function formatError(error: unknown): string {
   return "Failed to fetch usage";
 }
 
-export function readInitialStates(
-  providers: readonly LimitProvider[],
-  store: CacheStore,
-): ProviderState[] {
-  return providers.map((provider) => ({
+function buildProviderState(
+  provider: LimitProvider,
+  snapshot: ProviderSnapshot | null,
+  error: string | null,
+  isLoading: boolean,
+): ProviderState {
+  return {
     providerId: provider.id,
     providerName: provider.name,
     providerIcon: provider.icon,
-    snapshot: readCachedSnapshot(store, provider.id),
-    error: null,
-  }));
+    snapshot,
+    error,
+    isLoading,
+  };
+}
+
+export function createLoadingStates(
+  providers: readonly LimitProvider[],
+): ProviderState[] {
+  return providers.map((provider) =>
+    buildProviderState(provider, null, null, true),
+  );
+}
+
+export function readInitialStates(
+  providers: readonly LimitProvider[],
+  store: CacheStore,
+  nowMs = Date.now(),
+  ttlMs = CACHE_TTL_MS,
+): ProviderState[] {
+  return providers.map((provider) => {
+    const cached = readCachedSnapshot(store, provider.id);
+    if (cached && isSnapshotFresh(cached, nowMs, ttlMs)) {
+      return buildProviderState(provider, cached, null, false);
+    }
+    return buildProviderState(provider, null, null, true);
+  });
 }
 
 async function fetchProviderState(
   provider: LimitProvider,
   store: CacheStore,
-  fallbackSnapshot: ProviderSnapshot | null,
   nowMs: number,
 ): Promise<ProviderState> {
   try {
@@ -43,43 +79,30 @@ async function fetchProviderState(
       fetchedAt: nowMs,
     };
     writeCachedSnapshot(store, snapshot);
-    return {
-      providerId: provider.id,
-      providerName: provider.name,
-      providerIcon: provider.icon,
-      snapshot,
-      error: null,
-    };
+    return buildProviderState(provider, snapshot, null, false);
   } catch (error) {
-    return {
-      providerId: provider.id,
-      providerName: provider.name,
-      providerIcon: provider.icon,
-      snapshot: fallbackSnapshot,
-      error: formatError(error),
-    };
+    return buildProviderState(provider, null, formatError(error), false);
   }
 }
 
 export async function loadProviders(
   providers: readonly LimitProvider[],
   store: CacheStore,
-  nowMs = Date.now(),
-  ttlMs = CACHE_TTL_MS,
+  options: LoadProvidersOptions = {},
 ): Promise<ProviderState[]> {
+  const { nowMs = Date.now(), ttlMs = CACHE_TTL_MS, onUpdate } = options;
+
   return Promise.all(
     providers.map(async (provider) => {
       const cached = readCachedSnapshot(store, provider.id);
       if (cached && isSnapshotFresh(cached, nowMs, ttlMs)) {
-        return {
-          providerId: provider.id,
-          providerName: provider.name,
-          providerIcon: provider.icon,
-          snapshot: cached,
-          error: null,
-        };
+        const freshState = buildProviderState(provider, cached, null, false);
+        onUpdate?.(freshState);
+        return freshState;
       }
-      return fetchProviderState(provider, store, cached, nowMs);
+      const nextState = await fetchProviderState(provider, store, nowMs);
+      onUpdate?.(nextState);
+      return nextState;
     }),
   );
 }
@@ -87,12 +110,15 @@ export async function loadProviders(
 export async function refreshProviders(
   providers: readonly LimitProvider[],
   store: CacheStore,
-  nowMs = Date.now(),
+  options: RefreshProvidersOptions = {},
 ): Promise<ProviderState[]> {
+  const { nowMs = Date.now(), onUpdate } = options;
+
   return Promise.all(
-    providers.map((provider) => {
-      const cached = readCachedSnapshot(store, provider.id);
-      return fetchProviderState(provider, store, cached, nowMs);
+    providers.map(async (provider) => {
+      const nextState = await fetchProviderState(provider, store, nowMs);
+      onUpdate?.(nextState);
+      return nextState;
     }),
   );
 }

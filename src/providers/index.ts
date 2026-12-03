@@ -8,19 +8,19 @@ const REGISTERED_PROVIDERS: ReadonlyArray<{
   provider: LimitProvider;
   isEnabled: (prefs: ExtensionPreferences) => boolean;
 }> = [
-  { provider: chatgptProvider, isEnabled: (prefs) => prefs.enableChatGPT },
   {
     provider: antigravityProvider,
     isEnabled: (prefs) => prefs.enableAntigravity,
   },
-  { provider: grokProvider, isEnabled: (prefs) => prefs.enableGrok },
+  { provider: chatgptProvider, isEnabled: (prefs) => prefs.enableChatGPT },
   { provider: claudeProvider, isEnabled: (prefs) => prefs.enableClaude },
+  { provider: grokProvider, isEnabled: (prefs) => prefs.enableGrok },
 ];
 
 export function getEnabledProviders(
   prefs: ExtensionPreferences,
 ): LimitProvider[] {
-  return REGISTERED_PROVIDERS.filter((entry) => entry.isEnabled(prefs)).map(
-    (entry) => entry.provider,
-  );
+  return REGISTERED_PROVIDERS.filter((entry) => entry.isEnabled(prefs))
+    .map((entry) => entry.provider)
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
