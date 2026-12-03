@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { parseAntigravityResponse } from "../src/providers/antigravity";
+import { describe, expect, it, vi } from "vitest";
+import {
+  fetchAntigravityLimits,
+  parseAntigravityResponse,
+  parseAntigravityTokenExpiryMs,
+} from "../src/providers/antigravity";
 import { parseChatGPTResponse } from "../src/providers/chatgpt";
 import {
   parseClaudeCredentials,
@@ -154,6 +158,108 @@ describe("parseAntigravityResponse", () => {
         remainingPercent: 100,
         resetsAt: null,
       },
+    });
+  });
+});
+
+describe("parseAntigravityTokenExpiryMs", () => {
+  it("decodes go-keyring base64 payloads and extracts token expiry", () => {
+    const expiry = "2026-12-03T17:41:52.800649+02:00";
+    const encoded = `go-keyring-base64:${Buffer.from(
+      JSON.stringify({ token: { expiry } }),
+      "utf8",
+    ).toString("base64")}`;
+
+    expect(parseAntigravityTokenExpiryMs(encoded)).toBe(Date.parse(expiry));
+  });
+
+  it("decodes go-keyring hex payloads and raw JSON payloads", () => {
+    const expiry = "2026-12-03T17:41:52Z";
+    const json = JSON.stringify({ token: { expiry } });
+    const hexEncoded = `go-keyring-encoded:${Buffer.from(json, "utf8").toString("hex")}`;
+
+    expect(parseAntigravityTokenExpiryMs(hexEncoded)).toBe(Date.parse(expiry));
+    expect(parseAntigravityTokenExpiryMs(json)).toBe(Date.parse(expiry));
+  });
+
+  it("returns null when expiry is missing or invalid", () => {
+    expect(parseAntigravityTokenExpiryMs("{}")).toBeNull();
+    expect(parseAntigravityTokenExpiryMs("not-json")).toBeNull();
+  });
+});
+
+describe("fetchAntigravityLimits", () => {
+  const sampleUsagePayload = {
+    status: "SUCCESS",
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              {
+                window: "5h",
+                remaining_fraction: 0.75,
+                reset_time: "2026-12-03T19:00:00Z",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  it("skips invoking agy when Keychain credentials are missing", async () => {
+    const execCommand = vi.fn();
+
+    await expect(
+      fetchAntigravityLimits({
+        resolveBinary: () => "/Applications/Gemini.app/Contents/Helpers/agy",
+        readTokenExpiryMs: async () => null,
+        execCommand,
+        nowMs: Date.parse("2026-12-03T16:00:00Z"),
+      }),
+    ).rejects.toThrow("Antigravity credentials not found");
+
+    expect(execCommand).not.toHaveBeenCalled();
+  });
+
+  it("skips invoking agy when the shared token is expired or within the refresh buffer", async () => {
+    const execCommand = vi.fn();
+    const nowMs = Date.parse("2026-12-03T16:00:00Z");
+
+    // 5 minutes remaining falls inside agy's proactive refresh window
+    await expect(
+      fetchAntigravityLimits({
+        resolveBinary: () => "/Applications/Gemini.app/Contents/Helpers/agy",
+        readTokenExpiryMs: async () => nowMs + 5 * 60 * 1000,
+        execCommand,
+        nowMs,
+      }),
+    ).rejects.toThrow("Antigravity session expired. Open Antigravity to refresh.");
+
+    expect(execCommand).not.toHaveBeenCalled();
+  });
+
+  it("invokes agy when the shared token has more than 6 minutes remaining", async () => {
+    const execCommand = vi.fn().mockResolvedValue(sampleUsagePayload);
+    const nowMs = Date.parse("2026-12-03T16:00:00Z");
+
+    const result = await fetchAntigravityLimits({
+      resolveBinary: () => "/Applications/Gemini.app/Contents/Helpers/agy",
+      readTokenExpiryMs: async () => nowMs + 10 * 60 * 1000,
+      execCommand,
+      nowMs,
+    });
+
+    expect(execCommand).toHaveBeenCalledOnce();
+    expect(result).toEqual({
+      session: {
+        remainingPercent: 75,
+        resetsAt: "2026-12-03T19:00:00Z",
+      },
+      weekly: null,
     });
   });
 });
