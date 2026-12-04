@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execJsonCommand, resolveBinary } from "../cli";
@@ -6,6 +7,10 @@ import { LimitProvider, LimitWindow, ProviderLimits } from "../types";
 
 const TARGET_GROUP_NAME = "Gemini Models";
 const AGY_TIMEOUT_MS = 20_000;
+const ISOLATED_AGY_HOME = path.join(
+  os.tmpdir(),
+  "raycast-agent-usage-agy-home",
+);
 
 const AGY_CANDIDATES = [
   "/Applications/Gemini.app/Contents/Helpers/agy",
@@ -117,6 +122,33 @@ export function parseAntigravityResponse(payload: unknown): ProviderLimits {
   return { session, weekly };
 }
 
+// Run agy with an isolated HOME so its fallback CLI Project stays out of
+// ~/.gemini/config/projects/ while macOS Keychain lookup keeps working.
+export function prepareIsolatedAgyHome(
+  realHomeDir = os.homedir(),
+  isolatedHomeDir = ISOLATED_AGY_HOME,
+): string {
+  const libraryDir = path.join(isolatedHomeDir, "Library");
+  fs.mkdirSync(isolatedHomeDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(libraryDir, { recursive: true, mode: 0o700 });
+
+  const keychainsTarget = path.join(realHomeDir, "Library", "Keychains");
+  const keychainsLink = path.join(libraryDir, "Keychains");
+
+  const existing = fs.lstatSync(keychainsLink, { throwIfNoEntry: false });
+  if (existing?.isSymbolicLink()) {
+    if (fs.readlinkSync(keychainsLink) === keychainsTarget) {
+      return isolatedHomeDir;
+    }
+    fs.unlinkSync(keychainsLink);
+  } else if (existing) {
+    fs.rmSync(keychainsLink, { recursive: true, force: true });
+  }
+
+  fs.symlinkSync(keychainsTarget, keychainsLink, "dir");
+  return isolatedHomeDir;
+}
+
 export const antigravityProvider: LimitProvider = {
   id: "antigravity",
   name: "Antigravity",
@@ -129,12 +161,16 @@ export const antigravityProvider: LimitProvider = {
       );
     }
 
+    const isolatedHome = prepareIsolatedAgyHome();
     const payload = await execJsonCommand(
       binary,
       ["-p", "/usage", "--output-format", "json"],
       {
         timeoutMs: AGY_TIMEOUT_MS,
-        env: { AGY_CLI_DISABLE_AUTO_UPDATE: "true" },
+        env: {
+          AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+          HOME: isolatedHome,
+        },
       },
     );
 
