@@ -1,5 +1,11 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseAntigravityResponse } from "../src/providers/antigravity";
+import {
+  parseAntigravityResponse,
+  prepareIsolatedAgyHome,
+} from "../src/providers/antigravity";
 import { parseChatGPTResponse } from "../src/providers/chatgpt";
 import {
   parseClaudeCredentials,
@@ -155,6 +161,52 @@ describe("parseAntigravityResponse", () => {
         resetsAt: null,
       },
     });
+  });
+});
+
+describe("prepareIsolatedAgyHome", () => {
+  it("creates an isolated home with a Library/Keychains symlink idempotently", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "agy-home-test-"));
+    try {
+      const realHome = path.join(root, "real-home");
+      const realKeychains = path.join(realHome, "Library", "Keychains");
+      const isolatedHome = path.join(root, "isolated-home");
+      fs.mkdirSync(realKeychains, { recursive: true });
+
+      expect(prepareIsolatedAgyHome(realHome, isolatedHome)).toBe(isolatedHome);
+      // Calling a second time reuses the existing symlink cleanly.
+      expect(prepareIsolatedAgyHome(realHome, isolatedHome)).toBe(isolatedHome);
+
+      const linkPath = path.join(isolatedHome, "Library", "Keychains");
+      expect(fs.lstatSync(linkPath).isSymbolicLink()).toBe(true);
+      expect(fs.readlinkSync(linkPath)).toBe(realKeychains);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("replaces a stale symlink or pre-existing directory at Library/Keychains", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "agy-home-test-"));
+    try {
+      const realHome = path.join(root, "real-home");
+      const realKeychains = path.join(realHome, "Library", "Keychains");
+      const isolatedHome = path.join(root, "isolated-home");
+      const linkPath = path.join(isolatedHome, "Library", "Keychains");
+      fs.mkdirSync(realKeychains, { recursive: true });
+      fs.mkdirSync(linkPath, { recursive: true });
+
+      prepareIsolatedAgyHome(realHome, isolatedHome);
+      expect(fs.lstatSync(linkPath).isSymbolicLink()).toBe(true);
+      expect(fs.readlinkSync(linkPath)).toBe(realKeychains);
+
+      fs.unlinkSync(linkPath);
+      fs.symlinkSync(path.join(root, "missing-target"), linkPath, "dir");
+
+      prepareIsolatedAgyHome(realHome, isolatedHome);
+      expect(fs.readlinkSync(linkPath)).toBe(realKeychains);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
