@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,10 +8,23 @@ import { LimitProvider, LimitWindow, ProviderLimits } from "../types";
 
 const TARGET_GROUP_NAME = "Gemini Models";
 const AGY_TIMEOUT_MS = 20_000;
-const ISOLATED_AGY_HOME = path.join(
-  os.tmpdir(),
-  "raycast-agent-usage-agy-home",
-);
+const KEYCHAIN_TIMEOUT_MS = 5_000;
+const KEYCHAIN_SERVICE = "gemini";
+const KEYCHAIN_UNIFIED_ACCOUNT = "antigravity-unified";
+const KEYCHAIN_LEGACY_ACCOUNT = "antigravity";
+// macOS /usr/bin/security returns exit code 44 (errSecItemNotFound) when missing.
+const SECURITY_ITEM_NOT_FOUND_CODE = 44;
+
+const GO_KEYRING_BASE64_PREFIX = "go-keyring-base64:";
+const GO_KEYRING_HEX_PREFIX = "go-keyring-encoded:";
+
+const LEGACY_ISOLATED_HOME_NAME = "raycast-agent-usage-agy-home";
+const ISOLATED_HOME_PREFIX = "raycast-agent-usage-agy-";
+const STALE_ISOLATED_HOME_MS = 60_000;
+
+const UNIFIED_TOKEN_FILENAME = "antigravity-oauth-token-unified";
+const UNIFIED_SESSION_FLAG_FILENAME = "antigravity-oauth-token-unified-session";
+const LEGACY_TOKEN_FILENAME = "antigravity-oauth-token";
 
 const AGY_CANDIDATES = [
   "/Applications/Gemini.app/Contents/Helpers/agy",
@@ -26,6 +40,18 @@ const AGY_CANDIDATES = [
   "/usr/local/bin/agy",
   path.join(os.homedir(), ".local", "bin", "agy"),
 ];
+
+export type AntigravityTokenSlot = "unified" | "legacy";
+
+export interface AntigravityTokenSeed {
+  slot: AntigravityTokenSlot;
+  payload: string;
+}
+
+type KeychainLookupResult =
+  | { status: "found"; secret: string }
+  | { status: "not_found" }
+  | { status: "error"; message: string };
 
 interface RawBucket {
   window?: unknown;
@@ -122,58 +148,246 @@ export function parseAntigravityResponse(payload: unknown): ProviderLimits {
   return { session, weekly };
 }
 
-// Run agy with an isolated HOME so its fallback CLI Project stays out of
-// ~/.gemini/config/projects/ while macOS Keychain lookup keeps working.
-export function prepareIsolatedAgyHome(
-  realHomeDir = os.homedir(),
-  isolatedHomeDir = ISOLATED_AGY_HOME,
-): string {
-  const libraryDir = path.join(isolatedHomeDir, "Library");
-  fs.mkdirSync(isolatedHomeDir, { recursive: true, mode: 0o700 });
-  fs.mkdirSync(libraryDir, { recursive: true, mode: 0o700 });
+function decodeRawSecret(raw: string): string {
+  let value = raw.trim();
+  // macOS security -w outputs bare hex when a secret contains non-ASCII or newlines.
+  if (/^[0-9a-fA-F]+$/.test(value) && value.length % 2 === 0) {
+    value = Buffer.from(value, "hex").toString("utf8").trim();
+  }
+  if (value.startsWith(GO_KEYRING_BASE64_PREFIX)) {
+    return Buffer.from(
+      value.slice(GO_KEYRING_BASE64_PREFIX.length),
+      "base64",
+    ).toString("utf8");
+  }
+  if (value.startsWith(GO_KEYRING_HEX_PREFIX)) {
+    return Buffer.from(
+      value.slice(GO_KEYRING_HEX_PREFIX.length),
+      "hex",
+    ).toString("utf8");
+  }
+  return value;
+}
 
-  const keychainsTarget = path.join(realHomeDir, "Library", "Keychains");
-  const keychainsLink = path.join(libraryDir, "Keychains");
-
-  const existing = fs.lstatSync(keychainsLink, { throwIfNoEntry: false });
-  if (existing?.isSymbolicLink()) {
-    if (fs.readlinkSync(keychainsLink) === keychainsTarget) {
-      return isolatedHomeDir;
-    }
-    fs.unlinkSync(keychainsLink);
-  } else if (existing) {
-    fs.rmSync(keychainsLink, { recursive: true, force: true });
+export function decodeAntigravityTokenPayload(
+  rawSecret: string,
+): string | null {
+  const decoded = decodeRawSecret(rawSecret).trim();
+  if (!decoded) {
+    return null;
   }
 
-  fs.symlinkSync(keychainsTarget, keychainsLink, "dir");
-  return isolatedHomeDir;
+  try {
+    const parsed: unknown = JSON.parse(decoded);
+    if (typeof parsed !== "object" || parsed === null) {
+      return null;
+    }
+    const token = (parsed as Record<string, unknown>).token;
+    if (typeof token !== "object" || token === null) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function readKeychainAccount(account: string): Promise<KeychainLookupResult> {
+  return new Promise((resolve) => {
+    execFile(
+      "/usr/bin/security",
+      ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"],
+      { timeout: KEYCHAIN_TIMEOUT_MS },
+      (error, stdout, stderr) => {
+        if (!error) {
+          resolve({ status: "found", secret: stdout });
+          return;
+        }
+        if (error.code === SECURITY_ITEM_NOT_FOUND_CODE) {
+          resolve({ status: "not_found" });
+          return;
+        }
+        const detail = stderr.trim() || error.message;
+        resolve({ status: "error", message: detail });
+      },
+    );
+  });
+}
+
+function readTokenSeedFromFile(
+  realHomeDir = os.homedir(),
+): AntigravityTokenSeed | null {
+  const cliDir = path.join(realHomeDir, ".gemini", "antigravity-cli");
+  const unifiedFlagPath = path.join(cliDir, UNIFIED_SESSION_FLAG_FILENAME);
+  const unifiedTokenPath = path.join(cliDir, UNIFIED_TOKEN_FILENAME);
+
+  if (fs.existsSync(unifiedFlagPath)) {
+    try {
+      const payload = decodeAntigravityTokenPayload(
+        fs.readFileSync(unifiedTokenPath, "utf8"),
+      );
+      if (payload) {
+        return { slot: "unified", payload };
+      }
+    } catch {
+      // Fall through to legacy file slot.
+    }
+  }
+
+  try {
+    const payload = decodeAntigravityTokenPayload(
+      fs.readFileSync(path.join(cliDir, LEGACY_TOKEN_FILENAME), "utf8"),
+    );
+    return payload ? { slot: "legacy", payload } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveAntigravityTokenSeed(
+  readKeychain: (
+    account: string,
+  ) => Promise<KeychainLookupResult> = readKeychainAccount,
+  readFallbackFile: () => AntigravityTokenSeed | null = readTokenSeedFromFile,
+): Promise<AntigravityTokenSeed> {
+  const accounts: Array<{ account: string; slot: AntigravityTokenSlot }> = [
+    { account: KEYCHAIN_UNIFIED_ACCOUNT, slot: "unified" },
+    { account: KEYCHAIN_LEGACY_ACCOUNT, slot: "legacy" },
+  ];
+
+  for (const { account, slot } of accounts) {
+    const result = await readKeychain(account);
+    if (result.status === "error") {
+      throw new Error(
+        `Could not read Antigravity credentials from macOS Keychain: ${result.message}`,
+      );
+    }
+    if (result.status === "found") {
+      const payload = decodeAntigravityTokenPayload(result.secret);
+      if (payload) {
+        return { slot, payload };
+      }
+    }
+  }
+
+  const fileSeed = readFallbackFile();
+  if (fileSeed) {
+    return fileSeed;
+  }
+
+  throw new Error(
+    "Antigravity credentials not found. Sign in to Antigravity first.",
+  );
+}
+
+export function createEphemeralAgyHome(
+  seed: AntigravityTokenSeed,
+  tempBaseDir = os.tmpdir(),
+): string {
+  const isolatedHome = fs.mkdtempSync(
+    path.join(tempBaseDir, ISOLATED_HOME_PREFIX),
+  );
+  fs.chmodSync(isolatedHome, 0o700);
+
+  const cliDir = path.join(isolatedHome, ".gemini", "antigravity-cli");
+  fs.mkdirSync(cliDir, { recursive: true, mode: 0o700 });
+
+  if (seed.slot === "unified") {
+    fs.writeFileSync(path.join(cliDir, UNIFIED_TOKEN_FILENAME), seed.payload, {
+      mode: 0o600,
+    });
+    fs.writeFileSync(path.join(cliDir, UNIFIED_SESSION_FLAG_FILENAME), "", {
+      mode: 0o600,
+    });
+  } else {
+    fs.writeFileSync(path.join(cliDir, LEGACY_TOKEN_FILENAME), seed.payload, {
+      mode: 0o600,
+    });
+  }
+
+  return isolatedHome;
+}
+
+export function sweepStaleAgyHomes(
+  tempBaseDir = os.tmpdir(),
+  nowMs = Date.now(),
+  maxAgeMs = STALE_ISOLATED_HOME_MS,
+): void {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(tempBaseDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+
+  for (const entry of entries) {
+    const isLegacyDir = entry.name === LEGACY_ISOLATED_HOME_NAME;
+    const isEphemeralDir = entry.name.startsWith(ISOLATED_HOME_PREFIX);
+    if (!isLegacyDir && !isEphemeralDir) {
+      continue;
+    }
+
+    const fullPath = path.join(tempBaseDir, entry.name);
+    try {
+      if (!isLegacyDir) {
+        const stat = fs.lstatSync(fullPath);
+        if (nowMs - stat.mtimeMs < maxAgeMs) {
+          continue;
+        }
+      }
+      fs.rmSync(fullPath, { recursive: true, force: true });
+    } catch {
+      // Best-effort cleanup of abandoned temp directories.
+    }
+  }
+}
+
+export interface AntigravityFetchDeps {
+  resolveBinary?: () => string | null;
+  resolveTokenSeed?: () => Promise<AntigravityTokenSeed>;
+  execCommand?: typeof execJsonCommand;
+  tempBaseDir?: string;
+}
+
+export async function fetchAntigravityLimits(
+  deps: AntigravityFetchDeps = {},
+): Promise<ProviderLimits> {
+  const binary = deps.resolveBinary
+    ? deps.resolveBinary()
+    : resolveBinary("agy", AGY_CANDIDATES);
+  if (!binary) {
+    throw new Error("agy CLI not found. Install Antigravity CLI and sign in.");
+  }
+
+  const tempBaseDir = deps.tempBaseDir ?? os.tmpdir();
+  sweepStaleAgyHomes(tempBaseDir);
+
+  const seed = await (deps.resolveTokenSeed
+    ? deps.resolveTokenSeed()
+    : resolveAntigravityTokenSeed());
+
+  const isolatedHome = createEphemeralAgyHome(seed, tempBaseDir);
+  try {
+    const execCommand = deps.execCommand ?? execJsonCommand;
+    // AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 with no Library/Keychains symlink keeps
+    // agy off macOS Keychain so token refreshes cannot hit antigravity-cli#1959.
+    const payload = await execCommand(binary, ["usage", "--json"], {
+      timeoutMs: AGY_TIMEOUT_MS,
+      env: {
+        AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+        AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+        HOME: isolatedHome,
+      },
+    });
+    return parseAntigravityResponse(payload);
+  } finally {
+    fs.rmSync(isolatedHome, { recursive: true, force: true });
+  }
 }
 
 export const antigravityProvider: LimitProvider = {
   id: "antigravity",
   name: "Antigravity",
   icon: "providers/antigravity.png",
-  async fetch(): Promise<ProviderLimits> {
-    const binary = resolveBinary("agy", AGY_CANDIDATES);
-    if (!binary) {
-      throw new Error(
-        "agy CLI not found. Install Antigravity CLI and sign in.",
-      );
-    }
-
-    const isolatedHome = prepareIsolatedAgyHome();
-    const payload = await execJsonCommand(
-      binary,
-      ["-p", "/usage", "--output-format", "json"],
-      {
-        timeoutMs: AGY_TIMEOUT_MS,
-        env: {
-          AGY_CLI_DISABLE_AUTO_UPDATE: "true",
-          HOME: isolatedHome,
-        },
-      },
-    );
-
-    return parseAntigravityResponse(payload);
-  },
+  fetch: () => fetchAntigravityLimits(),
 };
