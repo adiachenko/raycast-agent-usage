@@ -1,10 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  decodeAntigravityTokenPayload,
+  fetchAntigravityLimits,
   parseAntigravityResponse,
-  prepareIsolatedAgyHome,
+  resolveAntigravityTokenSeed,
+  sweepStaleAgyHomes,
 } from "../src/providers/antigravity";
 import { parseChatGPTResponse } from "../src/providers/chatgpt";
 import {
@@ -164,48 +167,230 @@ describe("parseAntigravityResponse", () => {
   });
 });
 
-describe("prepareIsolatedAgyHome", () => {
-  it("creates an isolated home with a Library/Keychains symlink idempotently", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "agy-home-test-"));
+describe("decodeAntigravityTokenPayload", () => {
+  it("decodes go-keyring base64, go-keyring hex, bare hex, and raw JSON payloads", () => {
+    const json = JSON.stringify({
+      token: { access_token: "abc", refresh_token: "def" },
+    });
+    const base64Wrapped = `go-keyring-base64:${Buffer.from(json, "utf8").toString("base64")}`;
+    const hexWrapped = `go-keyring-encoded:${Buffer.from(json, "utf8").toString("hex")}`;
+    const bareHexOfBase64 = Buffer.from(`${base64Wrapped}\n`, "utf8").toString(
+      "hex",
+    );
+
+    expect(decodeAntigravityTokenPayload(base64Wrapped)).toBe(json);
+    expect(decodeAntigravityTokenPayload(hexWrapped)).toBe(json);
+    expect(decodeAntigravityTokenPayload(bareHexOfBase64)).toBe(json);
+    expect(decodeAntigravityTokenPayload(json)).toBe(json);
+  });
+
+  it("rejects non-JSON secrets or payloads without a token object", () => {
+    expect(decodeAntigravityTokenPayload("{}")).toBeNull();
+    expect(decodeAntigravityTokenPayload('{"token":null}')).toBeNull();
+    expect(decodeAntigravityTokenPayload("not-json")).toBeNull();
+  });
+});
+
+describe("resolveAntigravityTokenSeed", () => {
+  const validJson = JSON.stringify({ token: { refresh_token: "rt" } });
+
+  it("falls back from unified to legacy Keychain account only when not found, then to file storage", async () => {
+    const seenAccounts: string[] = [];
+    const legacySeed = await resolveAntigravityTokenSeed(
+      async (account) => {
+        seenAccounts.push(account);
+        if (account === "antigravity") {
+          return { status: "found", secret: validJson };
+        }
+        return { status: "not_found" };
+      },
+      () => null,
+    );
+
+    expect(seenAccounts).toEqual(["antigravity-unified", "antigravity"]);
+    expect(legacySeed).toEqual({ slot: "legacy", payload: validJson });
+
+    const fileSeed = await resolveAntigravityTokenSeed(
+      async () => ({ status: "not_found" }),
+      () => ({ slot: "unified", payload: validJson }),
+    );
+    expect(fileSeed).toEqual({ slot: "unified", payload: validJson });
+  });
+
+  it("surfaces Keychain access errors instead of falling back or reporting missing", async () => {
+    const readKeychain = vi.fn().mockResolvedValue({
+      status: "error",
+      message: "User interaction is not allowed.",
+    });
+
+    await expect(
+      resolveAntigravityTokenSeed(readKeychain, () => ({
+        slot: "unified",
+        payload: validJson,
+      })),
+    ).rejects.toThrow("Could not read Antigravity credentials from macOS Keychain");
+
+    expect(readKeychain).toHaveBeenCalledTimes(1);
+    expect(readKeychain).toHaveBeenCalledWith("antigravity-unified");
+  });
+});
+
+describe("fetchAntigravityLimits", () => {
+  const sampleUsagePayload = {
+    status: "SUCCESS",
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              {
+                window: "5h",
+                remaining_fraction: 0.8,
+                reset_time: "2026-12-14T05:00:00Z",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  it("seeds the unified token slot in an ephemeral isolated home without Keychains and removes it after completion", async () => {
+    const tempBaseDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "agy-fetch-test-"),
+    );
+    const tokenJson = JSON.stringify({ token: { refresh_token: "rt" } });
+    let capturedHome: string | undefined;
+
     try {
-      const realHome = path.join(root, "real-home");
-      const realKeychains = path.join(realHome, "Library", "Keychains");
-      const isolatedHome = path.join(root, "isolated-home");
-      fs.mkdirSync(realKeychains, { recursive: true });
+      const result = await fetchAntigravityLimits({
+        tempBaseDir,
+        resolveBinary: () => "/Applications/Gemini.app/Contents/Helpers/agy",
+        resolveTokenSeed: async () => ({
+          slot: "unified",
+          payload: tokenJson,
+        }),
+        execCommand: async (_binary, args, options) => {
+          expect(args).toEqual(["usage", "--json"]);
+          expect(options?.env?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe("1");
+          expect(options?.env?.AGY_CLI_DISABLE_AUTO_UPDATE).toBe("true");
 
-      expect(prepareIsolatedAgyHome(realHome, isolatedHome)).toBe(isolatedHome);
-      // Calling a second time reuses the existing symlink cleanly.
-      expect(prepareIsolatedAgyHome(realHome, isolatedHome)).toBe(isolatedHome);
+          capturedHome = options?.env?.HOME;
+          expect(capturedHome).toBeTruthy();
+          expect(
+            fs.existsSync(path.join(capturedHome!, "Library", "Keychains")),
+          ).toBe(false);
 
-      const linkPath = path.join(isolatedHome, "Library", "Keychains");
-      expect(fs.lstatSync(linkPath).isSymbolicLink()).toBe(true);
-      expect(fs.readlinkSync(linkPath)).toBe(realKeychains);
+          const cliDir = path.join(
+            capturedHome!,
+            ".gemini",
+            "antigravity-cli",
+          );
+          expect(
+            fs.readFileSync(
+              path.join(cliDir, "antigravity-oauth-token-unified"),
+              "utf8",
+            ),
+          ).toBe(tokenJson);
+          expect(
+            fs.existsSync(
+              path.join(cliDir, "antigravity-oauth-token-unified-session"),
+            ),
+          ).toBe(true);
+          expect(
+            fs.existsSync(path.join(cliDir, "antigravity-oauth-token")),
+          ).toBe(false);
+
+          return sampleUsagePayload;
+        },
+      });
+
+      expect(result).toEqual({
+        session: {
+          remainingPercent: 80,
+          resetsAt: "2026-12-14T05:00:00Z",
+        },
+        weekly: null,
+      });
+      expect(fs.existsSync(capturedHome!)).toBe(false);
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(tempBaseDir, { recursive: true, force: true });
     }
   });
 
-  it("replaces a stale symlink or pre-existing directory at Library/Keychains", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "agy-home-test-"));
+  it("seeds the legacy token slot and still cleans up the ephemeral home when agy fails", async () => {
+    const tempBaseDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "agy-fetch-fail-test-"),
+    );
+    const tokenJson = JSON.stringify({ token: { refresh_token: "rt" } });
+    let capturedHome: string | undefined;
+
     try {
-      const realHome = path.join(root, "real-home");
-      const realKeychains = path.join(realHome, "Library", "Keychains");
-      const isolatedHome = path.join(root, "isolated-home");
-      const linkPath = path.join(isolatedHome, "Library", "Keychains");
-      fs.mkdirSync(realKeychains, { recursive: true });
-      fs.mkdirSync(linkPath, { recursive: true });
+      await expect(
+        fetchAntigravityLimits({
+          tempBaseDir,
+          resolveBinary: () => "/Applications/Gemini.app/Contents/Helpers/agy",
+          resolveTokenSeed: async () => ({
+            slot: "legacy",
+            payload: tokenJson,
+          }),
+          execCommand: async (_binary, _args, options) => {
+            capturedHome = options?.env?.HOME;
+            const cliDir = path.join(
+              capturedHome!,
+              ".gemini",
+              "antigravity-cli",
+            );
+            expect(
+              fs.readFileSync(
+                path.join(cliDir, "antigravity-oauth-token"),
+                "utf8",
+              ),
+            ).toBe(tokenJson);
+            throw new Error("agy failed");
+          },
+        }),
+      ).rejects.toThrow("agy failed");
 
-      prepareIsolatedAgyHome(realHome, isolatedHome);
-      expect(fs.lstatSync(linkPath).isSymbolicLink()).toBe(true);
-      expect(fs.readlinkSync(linkPath)).toBe(realKeychains);
-
-      fs.unlinkSync(linkPath);
-      fs.symlinkSync(path.join(root, "missing-target"), linkPath, "dir");
-
-      prepareIsolatedAgyHome(realHome, isolatedHome);
-      expect(fs.readlinkSync(linkPath)).toBe(realKeychains);
+      expect(capturedHome).toBeTruthy();
+      expect(fs.existsSync(capturedHome!)).toBe(false);
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(tempBaseDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("sweepStaleAgyHomes", () => {
+  it("removes the legacy fixed home and stale ephemeral homes while preserving recent ones", () => {
+    const tempBaseDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "agy-sweep-test-"),
+    );
+    try {
+      const legacyDir = path.join(tempBaseDir, "raycast-agent-usage-agy-home");
+      const staleDir = path.join(tempBaseDir, "raycast-agent-usage-agy-stale");
+      const freshDir = path.join(tempBaseDir, "raycast-agent-usage-agy-fresh");
+      const unrelatedDir = path.join(tempBaseDir, "other-temp-dir");
+
+      for (const dir of [legacyDir, staleDir, freshDir, unrelatedDir]) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+
+      const nowMs = Date.parse("2026-12-14T01:00:00Z");
+      const staleTime = new Date(nowMs - 120_000);
+      const freshTime = new Date(nowMs - 5_000);
+      fs.utimesSync(staleDir, staleTime, staleTime);
+      fs.utimesSync(freshDir, freshTime, freshTime);
+
+      sweepStaleAgyHomes(tempBaseDir, nowMs, 60_000);
+
+      expect(fs.existsSync(legacyDir)).toBe(false);
+      expect(fs.existsSync(staleDir)).toBe(false);
+      expect(fs.existsSync(freshDir)).toBe(true);
+      expect(fs.existsSync(unrelatedDir)).toBe(true);
+    } finally {
+      fs.rmSync(tempBaseDir, { recursive: true, force: true });
     }
   });
 });
