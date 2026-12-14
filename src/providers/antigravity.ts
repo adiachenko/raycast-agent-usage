@@ -292,15 +292,18 @@ export function createEphemeralAgyHome(
   const cliDir = path.join(isolatedHome, ".gemini", "antigravity-cli");
   fs.mkdirSync(cliDir, { recursive: true, mode: 0o700 });
 
+  // Always seed the legacy file too: older bundled agy builds (e.g. restored
+  // by Gemini.app updates) only check antigravity-oauth-token even for unified
+  // token payloads.
+  fs.writeFileSync(path.join(cliDir, LEGACY_TOKEN_FILENAME), seed.payload, {
+    mode: 0o600,
+  });
+
   if (seed.slot === "unified") {
     fs.writeFileSync(path.join(cliDir, UNIFIED_TOKEN_FILENAME), seed.payload, {
       mode: 0o600,
     });
     fs.writeFileSync(path.join(cliDir, UNIFIED_SESSION_FLAG_FILENAME), "", {
-      mode: 0o600,
-    });
-  } else {
-    fs.writeFileSync(path.join(cliDir, LEGACY_TOKEN_FILENAME), seed.payload, {
       mode: 0o600,
     });
   }

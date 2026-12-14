@@ -257,7 +257,7 @@ describe("fetchAntigravityLimits", () => {
     },
   };
 
-  it("seeds the unified token slot in an ephemeral isolated home without Keychains and removes it after completion", async () => {
+  it("seeds unified and legacy token files in an ephemeral isolated home without Keychains and removes it after completion", async () => {
     const tempBaseDir = fs.mkdtempSync(
       path.join(os.tmpdir(), "agy-fetch-test-"),
     );
@@ -300,8 +300,11 @@ describe("fetchAntigravityLimits", () => {
             ),
           ).toBe(true);
           expect(
-            fs.existsSync(path.join(cliDir, "antigravity-oauth-token")),
-          ).toBe(false);
+            fs.readFileSync(
+              path.join(cliDir, "antigravity-oauth-token"),
+              "utf8",
+            ),
+          ).toBe(tokenJson);
 
           return sampleUsagePayload;
         },
@@ -349,6 +352,11 @@ describe("fetchAntigravityLimits", () => {
                 "utf8",
               ),
             ).toBe(tokenJson);
+            expect(
+              fs.existsSync(
+                path.join(cliDir, "antigravity-oauth-token-unified-session"),
+              ),
+            ).toBe(false);
             throw new Error("agy failed");
           },
         }),
