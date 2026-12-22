@@ -17,7 +17,7 @@ Data refreshes on demand when you open the command and is cached per provider fo
 
 - **Antigravity**: Shows usage for the `Gemini Models` group via your `agy` CLI sign-in.
 - **ChatGPT**: Uses your existing ChatGPT/Codex CLI sign-in.
-- **Claude**: Shows session and weekly usage via your Claude Code sign-in.
+- **Claude**: Shows session and weekly usage via your Claude Code CLI sign-in (`claude auth login`).
 - **Grok**: Shows the shared weekly xAI usage pool via your `grok` CLI sign-in.
 
 Providers are listed alphabetically by default. Reorder them from the Action Panel with `Cmd+Opt+Up` / `Cmd+Opt+Down` (or reset to alphabetical), and toggle individual providers in Raycast Extension Preferences (`Cmd+,` inside the command).

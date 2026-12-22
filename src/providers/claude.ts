@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execJsonCommand, resolveBinary } from "../cli";
 import { clampRemainingPercent } from "../format";
 import { LimitProvider, LimitWindow, ProviderLimits } from "../types";
 
@@ -9,10 +10,17 @@ const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const CLAUDE_OAUTH_BETA_HEADER = "oauth-2025-04-20";
 const CLAUDE_KEYCHAIN_SERVICE = "Claude Code-credentials";
 const FETCH_TIMEOUT_MS = 15_000;
+// Killing the CLI before it saves a renewed login can sign the user out.
+const RENEW_TIMEOUT_MS = 30_000;
 
 interface ClaudeCredentials {
   accessToken: string;
   expiresAtMs: number | null;
+}
+
+interface ClaudeCredentialsDeps {
+  readCredentials?: () => Promise<ClaudeCredentials | null>;
+  renewLogin?: () => Promise<void>;
 }
 
 interface RawClaudeWindow {
@@ -124,22 +132,63 @@ function readCredentialsFromKeychain(): Promise<ClaudeCredentials | null> {
   });
 }
 
-async function resolveClaudeCredentials(): Promise<ClaudeCredentials> {
-  const credentials =
-    readCredentialsFromFile() ?? (await readCredentialsFromKeychain());
+async function readStoredCredentials(): Promise<ClaudeCredentials | null> {
+  return readCredentialsFromFile() ?? (await readCredentialsFromKeychain());
+}
+
+// `/usage` needs a valid token, so the CLI renews and saves the login first. It
+// makes no model call. `auth status` does not renew, and `doctor` can exit unsaved.
+async function renewLoginWithCli(): Promise<void> {
+  const binary = resolveBinary("claude");
+  if (!binary) {
+    throw new Error("Claude login expired and the `claude` CLI was not found.");
+  }
+
+  try {
+    await execJsonCommand(
+      binary,
+      [
+        "-p",
+        "/usage",
+        "--safe-mode",
+        "--no-session-persistence",
+        "--output-format",
+        "json",
+      ],
+      { timeoutMs: RENEW_TIMEOUT_MS },
+    );
+  } catch {
+    // The stored credentials show whether the renewal worked.
+  }
+}
+
+function isExpired(credentials: ClaudeCredentials): boolean {
+  return (
+    credentials.expiresAtMs !== null && credentials.expiresAtMs <= Date.now()
+  );
+}
+
+export async function resolveClaudeCredentials(
+  deps: ClaudeCredentialsDeps = {},
+): Promise<ClaudeCredentials> {
+  const readCredentials = deps.readCredentials ?? readStoredCredentials;
+  const renewLogin = deps.renewLogin ?? renewLoginWithCli;
+
+  let credentials = await readCredentials();
+  if (credentials && isExpired(credentials)) {
+    await renewLogin();
+    credentials = await readCredentials();
+  }
 
   if (!credentials) {
     throw new Error(
-      "Claude Code credentials not found. Sign in with `claude` first.",
+      "Claude Code CLI is signed out. Run `claude auth login` in a terminal.",
     );
   }
 
-  if (
-    credentials.expiresAtMs !== null &&
-    credentials.expiresAtMs <= Date.now()
-  ) {
+  if (isExpired(credentials)) {
     throw new Error(
-      "Claude OAuth token expired. Run `claude` to re-authenticate.",
+      "Login renewal failed. Go online or run `claude auth login`.",
     );
   }
 
@@ -165,7 +214,7 @@ export const claudeProvider: LimitProvider = {
 
     if (response.status === 401) {
       throw new Error(
-        "Claude OAuth unauthorized. Run `claude` to re-authenticate.",
+        "Claude login was rejected. Run `claude auth login` in a terminal.",
       );
     }
 

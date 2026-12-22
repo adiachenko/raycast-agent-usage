@@ -10,11 +10,11 @@ Personal Raycast extension (not published to the Raycast Store) showing remainin
 
 ## Provider Conventions
 
-- Raycast launches extensions with a minimal GUI `PATH`. Resolve all CLI binaries through `src/cli.ts` rather than relying on shell `PATH`.
+- Raycast launches extensions with a minimal GUI `PATH`. Resolve all CLI binaries through `src/cli.ts` rather than relying on shell `PATH`, and spawn them with `buildExecEnv`, which also supplies the missing `USER`.
 - Current providers:
   - **Antigravity** (`src/providers/antigravity.ts`): Reads the Antigravity OAuth token read-only from macOS Keychain (`gemini` / `antigravity-unified`, falling back to `antigravity` or `~/.gemini/antigravity-cli/`), seeds a per-invocation temp `HOME` (no `Library/Keychains` symlink), runs `agy usage --json` with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and deletes the temp `HOME` afterward (sweeping stale temp dirs and the legacy `raycast-agent-usage-agy-home` dir). Intentionally scoped to the `Gemini Models` group only.
   - **ChatGPT** (`src/providers/chatgpt.ts`): `codex app-server` JSON-RPC (`account/rateLimits/read`), splitting session vs. weekly windows by `windowDurationMins`.
-  - **Claude** (`src/providers/claude.ts`): Reads `claudeAiOauth` from `~/.claude/.credentials.json` or macOS Keychain (`Claude Code-credentials`) and calls `GET https://api.anthropic.com/api/oauth/usage` with `anthropic-beta: oauth-2025-04-20`.
+  - **Claude** (`src/providers/claude.ts`): Reads `claudeAiOauth` from `~/.claude/.credentials.json` or macOS Keychain (`Claude Code-credentials`) and calls `GET https://api.anthropic.com/api/oauth/usage` with `anthropic-beta: oauth-2025-04-20`. When the token has expired, runs `claude -p /usage --safe-mode` so the CLI renews and saves its own login, then rereads it. Never write these credentials from the extension.
   - **Grok** (`src/providers/grok.ts`): `grok usage --json` for the shared weekly xAI usage pool (uses the Grok Bot icon at `assets/providers/grok.png`).
 - Visually separate providers using their official brand icons under `assets/providers/`.
 
