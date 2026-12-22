@@ -13,6 +13,7 @@ import { parseChatGPTResponse } from "../src/providers/chatgpt";
 import {
   parseClaudeCredentials,
   parseClaudeResponse,
+  resolveClaudeCredentials,
 } from "../src/providers/claude";
 import { parseGrokResponse } from "../src/providers/grok";
 
@@ -501,5 +502,53 @@ describe("parseClaudeCredentials", () => {
         mcpOAuth: { someServer: { accessToken: "mcp-only" } },
       }),
     ).toBeNull();
+  });
+});
+
+describe("resolveClaudeCredentials", () => {
+  const expired = { accessToken: "old-token", expiresAtMs: 1 };
+  const valid = {
+    accessToken: "new-token",
+    expiresAtMs: Date.parse("2999-01-01T00:00:00Z"),
+  };
+
+  it("uses the renewed login when the stored one has expired", async () => {
+    let stored = expired;
+
+    await expect(
+      resolveClaudeCredentials({
+        readCredentials: async () => stored,
+        renewLogin: async () => {
+          stored = valid;
+        },
+      }),
+    ).resolves.toEqual(valid);
+  });
+
+  it("does not renew a login that is still valid", async () => {
+    const renewLogin = vi.fn(async () => {});
+
+    await expect(
+      resolveClaudeCredentials({
+        readCredentials: async () => valid,
+        renewLogin,
+      }),
+    ).resolves.toEqual(valid);
+    expect(renewLogin).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed renewal when the login stays expired", async () => {
+    await expect(
+      resolveClaudeCredentials({
+        readCredentials: async () => expired,
+        renewLogin: async () => {},
+      }),
+    ).rejects.toThrow("Login renewal failed");
+  });
+
+  it("asks for sign-in when the CLI is signed out", async () => {
+    await expect(
+      resolveClaudeCredentials({ readCredentials: async () => null }),
+    ).rejects.toThrow("Run `claude auth login`");
   });
 });

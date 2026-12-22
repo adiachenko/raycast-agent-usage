@@ -34,6 +34,8 @@ export function buildExecEnv(
 
   return {
     ...process.env,
+    // Raycast omits USER, which the Claude CLI needs to find its Keychain item.
+    USER: os.userInfo().username,
     PATH: uniquePath,
     ...extra,
   };
@@ -74,7 +76,7 @@ export function execJsonCommand(
   const timeoutMs = options.timeoutMs ?? 15_000;
 
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       binary,
       args,
       {
@@ -99,5 +101,7 @@ export function execJsonCommand(
         }
       },
     );
+    // The Claude CLI waits 3s for piped input unless stdin is closed.
+    child.stdin?.end();
   });
 }
