@@ -76,6 +76,7 @@ async function fetchProviderState(
       providerName: provider.name,
       session: limits.session,
       weekly: limits.weekly,
+      monthly: limits.monthly,
       fetchedAt: nowMs,
     };
     writeCachedSnapshot(store, snapshot);

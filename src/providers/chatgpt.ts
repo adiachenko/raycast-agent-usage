@@ -6,6 +6,7 @@ import { clampRemainingPercent } from "../format";
 import { LimitProvider, LimitWindow, ProviderLimits } from "../types";
 
 const MINUTES_PER_DAY = 1440;
+const SHORTEST_MONTH_MINUTES = 28 * MINUTES_PER_DAY;
 const RPC_TIMEOUT_MS = 15_000;
 
 const CODEX_CANDIDATES = [
@@ -21,9 +22,18 @@ interface RawCodexWindow {
   resetsAt?: unknown;
 }
 
+type WindowKind = keyof ProviderLimits;
+
+function classifyWindow(durationMins: number): WindowKind {
+  if (durationMins < MINUTES_PER_DAY) {
+    return "session";
+  }
+  return durationMins < SHORTEST_MONTH_MINUTES ? "weekly" : "monthly";
+}
+
 function parseWindow(
   raw: unknown,
-): { kind: "session" | "weekly"; window: LimitWindow } | null {
+): { kind: WindowKind; window: LimitWindow } | null {
   if (typeof raw !== "object" || raw === null) {
     return null;
   }
@@ -50,7 +60,7 @@ function parseWindow(
       : null;
 
   return {
-    kind: candidate.windowDurationMins < MINUTES_PER_DAY ? "session" : "weekly",
+    kind: classifyWindow(candidate.windowDurationMins),
     window: {
       remainingPercent: clampRemainingPercent(100 - candidate.usedPercent),
       resetsAt,
@@ -77,26 +87,20 @@ export function parseChatGPTResponse(payload: unknown): ProviderLimits {
     throw new Error("Codex CLI response did not include rate limits");
   }
 
-  let session: LimitWindow | null = null;
-  let weekly: LimitWindow | null = null;
+  const limits: ProviderLimits = { session: null, weekly: null };
 
   for (const rawWindow of [rateLimits.primary, rateLimits.secondary]) {
     const parsed = parseWindow(rawWindow);
-    if (!parsed) {
-      continue;
-    }
-    if (parsed.kind === "session") {
-      session = parsed.window;
-    } else {
-      weekly = parsed.window;
+    if (parsed) {
+      limits[parsed.kind] = parsed.window;
     }
   }
 
-  if (!session && !weekly) {
+  if (!limits.session && !limits.weekly && !limits.monthly) {
     throw new Error("Codex CLI returned no rate limit windows");
   }
 
-  return { session, weekly };
+  return limits;
 }
 
 function queryCodexAppServer(binary: string): Promise<unknown> {

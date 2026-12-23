@@ -37,7 +37,8 @@ function isValidSnapshot(
     typeof record.fetchedAt === "number" &&
     Number.isFinite(record.fetchedAt) &&
     (record.session === null || isValidWindow(record.session)) &&
-    (record.weekly === null || isValidWindow(record.weekly))
+    (record.weekly === null || isValidWindow(record.weekly)) &&
+    (record.monthly === undefined || isValidWindow(record.monthly))
   );
 }
 

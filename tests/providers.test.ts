@@ -73,6 +73,31 @@ describe("parseChatGPTResponse", () => {
     });
   });
 
+  it("reports the free plan's 30-day window as monthly instead of weekly", () => {
+    const result = parseChatGPTResponse({
+      id: 2,
+      result: {
+        rateLimits: {
+          primary: {
+            usedPercent: 2,
+            windowDurationMins: 43200,
+            resetsAt: 1799518719,
+          },
+          secondary: null,
+        },
+      },
+    });
+
+    expect(result).toEqual({
+      session: null,
+      weekly: null,
+      monthly: {
+        remainingPercent: 98,
+        resetsAt: new Date(1799518719 * 1000).toISOString(),
+      },
+    });
+  });
+
   it("surfaces JSON-RPC errors", () => {
     expect(() =>
       parseChatGPTResponse({

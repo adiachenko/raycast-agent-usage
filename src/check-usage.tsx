@@ -196,6 +196,16 @@ function renderProviderSection(
           actions={actions}
         />
       )}
+      {state.snapshot.monthly && (
+        <List.Item
+          id={`${state.providerId}-monthly`}
+          icon={state.providerIcon}
+          title="Monthly limit"
+          keywords={[state.providerName, "monthly"]}
+          accessories={buildWindowAccessories(state.snapshot.monthly, nowMs)}
+          actions={actions}
+        />
+      )}
     </List.Section>
   );
 }

@@ -121,6 +121,23 @@ describe("loadProviders and refreshProviders", () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a monthly limit when it is served from cache", async () => {
+    const store = createMemoryCache();
+    const provider = makeProvider("chatgpt", "ChatGPT", async () => ({
+      session: null,
+      weekly: null,
+      monthly: { remainingPercent: 98, resetsAt: "2026-12-19T20:00:00Z" },
+    }));
+
+    await loadProviders([provider], store, { nowMs: T0 });
+    const [cached] = readInitialStates([provider], store, T0 + 30_000);
+
+    expect(cached.snapshot?.monthly).toEqual({
+      remainingPercent: 98,
+      resetsAt: "2026-12-19T20:00:00Z",
+    });
+  });
+
   it("streams each provider update as soon as it resolves without waiting for slower providers", async () => {
     const store = createMemoryCache();
     let resolveSlow!: (limits: ProviderLimits) => void;

@@ -8,6 +8,7 @@ export interface LimitWindow {
 export interface ProviderLimits {
   session: LimitWindow | null;
   weekly: LimitWindow | null;
+  monthly?: LimitWindow;
 }
 
 export interface ProviderSnapshot extends ProviderLimits {
